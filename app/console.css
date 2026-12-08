@@ -1,0 +1,509 @@
+@layer bootstrap,theme,utilities;
+@import "bootstrap/dist/css/bootstrap.min.css" layer(bootstrap);
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./";
+:root {
+  --bg: #000;
+  --panel: #050505;
+  --secondary: #101315;
+  --header: #414141;
+  --divider: #343434;
+  --menu: #005574;
+  --active: #006f95;
+  --orange: #ff9900;
+  --inactive: #384249;
+  --grid: #005c19;
+  --green: #00ff36;
+  --grid2: #123b24;
+  --cyan: #00d9ff;
+  --blue: #005dff;
+  --magenta: #eb54ff;
+  --yellow: #ffea00;
+  --signal: #ff8c00;
+  --red: #ff2020;
+  --text: #fff;
+  --soft: #a7adb1;
+  --muted: #777e82;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    600 16px/1.12 "Barlow Condensed",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main {
+  height: 100dvh;
+  width: 100vw;
+  @apply flex flex-col;
+  @apply overflow-hidden;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  cursor: pointer;
+  background: var(--secondary);
+  border: 1px solid var(--inactive);
+  border-radius: 0;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+button:hover,
+select:hover {
+  background: var(--menu);
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--cyan);
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.top {
+  height: 31px;
+  flex: none;
+  gap: 12px;
+  padding: 0 8px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--soft);
+}
+.top b {
+  color: white;
+  letter-spacing: 0.08em;
+}
+.top i,
+nav i {
+  height: 18px;
+  width: 1px;
+  background: var(--divider);
+}
+.topmiddle {
+  flex: 1;
+  @apply text-center;
+  @apply overflow-hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.top time,
+.plotmeta,
+.plotread,
+small,
+.timeline,
+.source,
+.stats,
+.topmiddle {
+  font-family: "IBM Plex Mono", monospace;
+}
+.top button {
+  height: 24px;
+}
+.blue,
+.railhead,
+.chosen {
+  background: var(--menu);
+  color: white;
+}
+.rec {
+  color: var(--red);
+}
+.workspace {
+  @apply grid;
+  grid-template-columns: minmax(0, 80fr) minmax(0, 20fr);
+  flex: 1;
+  @apply min-h-0;
+}
+article {
+  @apply min-w-0;
+  @apply min-h-0;
+  @apply flex flex-col;
+}
+.sectionhead,
+.plot header,
+.plot footer,
+.plotmeta,
+.plotread,
+.timeline,
+dialog header,
+.railhead {
+  @apply flex items-center;
+  gap: 10px;
+}
+.sectionhead {
+  height: 39px;
+  padding: 0 12px;
+  background: var(--secondary);
+  color: var(--cyan);
+}
+h1 {
+  font-size: 17px;
+  color: white;
+  letter-spacing: 0.06em;
+  @apply uppercase;
+  margin: 0;
+}
+.sectionhead small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--soft);
+}
+.tag,
+.index {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  border: 1px solid var(--inactive);
+  padding: 3px 6px;
+  color: var(--soft);
+}
+.plots {
+  @apply grid;
+  flex: 1;
+  @apply min-h-0;
+  gap: 2px;
+  grid-template-columns: var(--split) minmax(0, 1fr);
+  padding: 2px;
+}
+.layout1,
+.expanded {
+  grid-template-columns: 1fr !important;
+  grid-template-rows: 1fr !important;
+}
+.layout2 {
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--split) minmax(0, 1fr);
+}
+.layout3,
+.layout4 {
+  grid-template-rows: 1fr 1fr;
+}
+.layout4:not(.expanded) > .plot:first-child {
+  grid-row: span 2;
+}
+.plot {
+  border: 1px solid var(--inactive);
+  @apply flex flex-col;
+  @apply min-h-0;
+  @apply min-w-0;
+  @apply overflow-hidden;
+}
+.plot.active {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+  padding: 1px;
+}
+.plot header {
+  background: var(--secondary);
+  padding: 0 8px;
+  height: 35px;
+  flex: none;
+  border-bottom: 1px solid var(--divider);
+}
+.index {
+  font-weight: bold;
+  color: var(--cyan);
+  background: #071a21;
+  border-color: #25414c;
+}
+.plot.active .index {
+  color: var(--orange);
+  border-color: #5a4020;
+  background: #1c1409;
+}
+.plot header select {
+  font-weight: 700;
+  @apply uppercase;
+  letter-spacing: 0.07em;
+  background: transparent;
+  border: 0;
+  @apply min-w-0;
+  font-size: 17px;
+  flex: 1;
+}
+.plot header button {
+  padding: 3px;
+  border: 0;
+  background: transparent;
+}
+.plotmeta,
+.plotread {
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 11px;
+  color: var(--soft);
+  letter-spacing: 0.04em;
+}
+.plotread {
+  justify-content: flex-start;
+  color: var(--cyan);
+  min-height: 30px;
+}
+.plot canvas {
+  flex: 1;
+  width: 100%;
+  @apply min-h-0;
+  height: 0;
+  display: block;
+}
+.plot footer {
+  padding: 6px 8px;
+  background: var(--secondary);
+  font-size: 11px;
+  gap: 5px;
+  min-height: 31px;
+}
+.plot footer span {
+  letter-spacing: 0.07em;
+}
+.plot footer small {
+  font-size: 10px;
+  color: var(--soft);
+  margin-right: auto;
+}
+.scale {
+  width: 44px;
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    #000,
+    var(--blue),
+    var(--cyan),
+    var(--green),
+    var(--yellow),
+    var(--red)
+  );
+}
+.plot footer button {
+  height: 21px;
+  min-width: 24px;
+}
+.timeline {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--soft);
+}
+.timeline input {
+  flex: 1;
+  height: 3px;
+  accent-color: var(--active);
+}
+aside {
+  @apply min-h-0;
+  border-left: 1px solid var(--divider);
+  @apply flex flex-col;
+  background: var(--panel);
+  overflow: auto;
+}
+.railhead {
+  justify-content: flex-start;
+  background: var(--menu);
+  @apply uppercase;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  padding: 0 13px;
+  min-height: 39px;
+}
+.railhead svg:last-child {
+  margin-left: auto;
+}
+.signal,
+.reading {
+  border-bottom: 1px solid var(--divider);
+  padding: 5px 14px;
+}
+.signal {
+  padding-block: 9px;
+}
+.signal small {
+  font-size: 11px;
+  color: var(--soft);
+}
+.signal strong {
+  display: block;
+  font-size: 22px;
+  color: var(--orange);
+  margin-top: 3px;
+}
+.signal .pass {
+  color: var(--green);
+}
+.reading {
+  flex: 1;
+  @apply min-h-0;
+  @apply flex flex-col;
+  justify-content: center;
+}
+.reading label {
+  display: flex;
+  justify-content: space-between;
+  font-size: clamp(11px, 1.4vh, 15px);
+  letter-spacing: 0.09em;
+  color: var(--soft);
+}
+em {
+  font-family: "IBM Plex Mono", monospace;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--soft);
+}
+.reading strong {
+  @apply text-center;
+  font-size: clamp(22px, 3.1vh, 42px);
+  line-height: 1;
+}
+.r0 strong,
+.r1 strong {
+  font-size: clamp(30px, 4.3vh, 48px);
+}
+.compact .reading {
+  flex: 0 0 auto;
+}
+.compact .reading strong {
+  font-size: 24px;
+}
+nav {
+  min-height: 49px;
+  @apply flex items-center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: var(--secondary);
+  border-top: 1px solid var(--divider);
+}
+nav button,
+nav select {
+  height: 34px;
+  padding: 0 clamp(5px, 0.7vw, 14px);
+  white-space: nowrap;
+}
+nav button:first-child {
+  background: var(--menu);
+}
+.empty {
+  padding: 24px;
+  color: var(--soft);
+}
+.stats {
+  overflow: auto;
+  flex: 1;
+  font-size: 12px;
+  margin: 0;
+}
+.stats div {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--divider);
+}
+.warning {
+  color: var(--orange);
+  background: var(--secondary);
+  padding: 4px 10px;
+  max-height: 70px;
+  overflow: auto;
+}
+dialog {
+  position: fixed;
+  inset: 42px 12px auto auto;
+  margin: 0;
+  width: min(420px, 95vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 14px;
+  background: var(--secondary);
+  border: 1px solid var(--active);
+  color: white;
+  z-index: 3;
+}
+dialog header {
+  background: var(--menu);
+  justify-content: space-between;
+  @apply uppercase;
+  padding: 8px 10px;
+  margin: -14px -14px 10px;
+  letter-spacing: 0.08em;
+}
+dialog label {
+  @apply flex items-center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--divider);
+}
+dialog input:not([type="checkbox"]),
+dialog select {
+  margin-left: auto;
+  max-width: 75%;
+  background: #050505;
+  border: 1px solid var(--inactive);
+  padding: 4px;
+}
+dialog button {
+  padding: 5px 8px;
+}
+dialog p {
+  color: var(--soft);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+option {
+  background: var(--secondary);
+}
+@media (max-width: 1150px) {
+  nav {
+    gap: 3px;
+  }
+  nav button {
+    padding: 0 5px;
+  }
+  .topmiddle {
+    display: none;
+  }
+  .top time {
+    margin-left: auto;
+  }
+  .plot footer span {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  nav button span,
+  .top .source {
+    display: none;
+  }
+  .workspace {
+    grid-template-columns: minmax(0, 75fr) minmax(0, 25fr);
+  }
+  .railhead {
+    font-size: 12px;
+  }
+  .top {
+    gap: 5px;
+  }
+  .plots {
+    grid-template-columns: 1fr;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+}

@@ -126,13 +126,14 @@ def direct(device, mode, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--direct", action="store_true", help="read trace values without using flash")
+    parser.add_argument("--output-dir", type=Path, default=FOLDER)
     args = parser.parse_args()
     try:
         with closing(pyvisa.ResourceManager()) as manager, connect(manager) as device:
             mode = device.query("INST:SEL?").strip().strip('"').upper()
             print(f"Active mode: {mode}")
             name = datetime.now().strftime("FieldFox_%Y%m%d_%H%M%S_%f")
-            path = FOLDER / (name + ("_direct.csv" if args.direct else ".csv"))
+            path = args.output_dir / (name + ("_direct.csv" if args.direct else ".csv"))
             if args.direct:
                 direct(device, mode, path)
             else:

@@ -1,0 +1,20 @@
+name: Console verification
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - run: python -m pytest
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+

@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+numpy
+scipy
+pydantic>=2
+pyvisa
+matplotlib
+pytest
+httpx
+
