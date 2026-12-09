@@ -507,3 +507,5 @@ option {
     grid-auto-rows: minmax(0, 1fr);
   }
 }
+
+.signal .quiet { color: #9aa5aa; }

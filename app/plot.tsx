@@ -22,6 +22,9 @@ function heat(v: number) {
   });
   return "rgb(" + rgb.join(",") + ")";
 }
+const heatPalette = Array.from({ length: 256 }, (_, i) => heat(i / 255));
+const fastHeat = (v: number) =>
+  heatPalette[Math.max(0, Math.min(255, Math.round(v * 255)))];
 const ink = ["#00d9ff", "#ffea00", "#eb54ff", "#ff8c00"];
 type Hit = {
   x: number;
@@ -34,6 +37,7 @@ type Props = {
   n: number;
   data: Data;
   s: Sweep;
+  live: boolean;
   p: Panel;
   active: boolean;
   update: (x: Partial<Panel>) => void;
@@ -45,6 +49,7 @@ export default memo(function Plot({
   n,
   data,
   s,
+  live,
   p: settings,
   active,
   update,
@@ -65,13 +70,29 @@ export default memo(function Plot({
   );
   const canvas = useRef<HTMLCanvasElement>(null),
     hits = useRef<Hit[]>([]),
+    visualLevels = useRef<number[]>([]),
+    visualAxis = useRef(""),
+    visualTime = useRef(0),
+    fpsWindow = useRef({ start: 0, frames: 0 }),
+    waterfallArea = useRef<{
+      rows: Sweep[];
+      numbers: number[];
+      frequencies: number[];
+      left: number;
+      right: number;
+      top: number;
+      height: number;
+      low: number;
+      span: number;
+    } | null>(null),
     drag = useRef<number | null>(null);
   const gridCache = useRef<{ key: string; image: HTMLCanvasElement } | null>(
     null,
   );
   const [delta, setDelta] = useState("");
   const [cursor, setCursor] = useState(""),
-    [marker, setMarker] = useState<Hit | null>(null);
+    [marker, setMarker] = useState<Hit | null>(null),
+    [renderFps, setRenderFps] = useState(0);
   useEffect(() => {
     setMarker(null);
     setCursor("");
@@ -86,9 +107,24 @@ export default memo(function Plot({
       const w = el.clientWidth,
         h = el.clientHeight;
       if (w < 20 || h < 20) return;
+      const now = performance.now(),
+        axis = [s.f.length, s.f[0], s.f.at(-1)].join("/");
+      if (!live || visualAxis.current !== axis || visualLevels.current.length !== s.p.length) {
+        visualLevels.current = s.p.slice();
+        visualAxis.current = axis;
+      } else {
+        const elapsed = Math.min(100, Math.max(0, now - visualTime.current)),
+          blend = 1 - Math.exp(-elapsed / 50);
+        for (let i = 0; i < s.p.length; i++)
+          visualLevels.current[i] += (s.p[i] - visualLevels.current[i]) * blend;
+      }
+      visualTime.current = now;
+      const liveLevels = visualLevels.current;
       const d = devicePixelRatio;
-      el.width = Math.round(w * d);
-      el.height = Math.round(h * d);
+      const pixelWidth = Math.round(w * d),
+        pixelHeight = Math.round(h * d);
+      if (el.width !== pixelWidth) el.width = pixelWidth;
+      if (el.height !== pixelHeight) el.height = pixelHeight;
       g.setTransform(d, 0, 0, d, 0, 0);
       g.fillStyle = "#000";
       g.fillRect(0, 0, w, h);
@@ -160,6 +196,7 @@ export default memo(function Plot({
       const freq = Float64Array.from(s.f),
         unit = s.unit || "level",
         hit: Hit[] = [];
+      waterfallArea.current = null;
       const info = (i: number, row = s) =>
         fmt(row.f[i] / 1e6, 3) +
         " MHz  ·  " +
@@ -271,7 +308,7 @@ export default memo(function Plot({
                 rad * 0.2 + (j + 0.5) * width,
                 ang(freq[i]),
                 ang(Math.min(hi, freq[i + 1] ?? hi)) + 0.001,
-                heat(norm(v)),
+                fastHeat(norm(v)),
                 width + 0.5,
               );
             });
@@ -279,8 +316,37 @@ export default memo(function Plot({
         else {
           const drawTrace = (row: Sweep, fade: number) => {
             let last: number[] | null = null;
+            const levels = row === s ? liveLevels : row.p;
+            if (fade < 1) {
+              const paths = Array.from({ length: 16 }, () => new Path2D()),
+                used = new Array<boolean>(16).fill(false);
+              levels.forEach((v, i) => {
+                if (freq[i] < lo || freq[i] > hi) return;
+                const a = ang(freq[i]),
+                  r = rad * (0.2 + 0.8 * Math.max(0, Math.min(1, norm(v)))),
+                  pt = polar(r, a),
+                  from = p.intensity ? polar(rad * 0.2, a) : last;
+                if (from) {
+                  const bucket = Math.max(0, Math.min(15, Math.round(norm(v) * 15)));
+                  paths[bucket].moveTo(from[0], from[1]);
+                  paths[bucket].lineTo(pt[0], pt[1]);
+                  used[bucket] = true;
+                }
+                last = pt;
+              });
+              g.globalAlpha = fade;
+              g.lineWidth = p.intensity ? 2 : 1.7;
+              paths.forEach((path, i) => {
+                if (used[i]) {
+                  g.strokeStyle = fastHeat(i / 15);
+                  g.stroke(path);
+                }
+              });
+              g.globalAlpha = 1;
+              return;
+            }
             g.globalAlpha = fade;
-            row.p.forEach((v, i) => {
+            levels.forEach((v, i) => {
               if (freq[i] < lo || freq[i] > hi) return;
               const a = ang(freq[i]),
                 r = rad * (0.2 + 0.8 * Math.max(0, Math.min(1, norm(v)))),
@@ -290,11 +356,11 @@ export default memo(function Plot({
                 line(
                   ...(base as [number, number]),
                   ...(pt as [number, number]),
-                  heat(norm(v)),
+                  fastHeat(norm(v)),
                   2,
                 );
               } else if (last)
-                line(last[0], last[1], pt[0], pt[1], heat(norm(v)), 1.7);
+                line(last[0], last[1], pt[0], pt[1], fastHeat(norm(v)), 1.7);
               if (row === s)
                 hit.push({
                   x: pt[0],
@@ -341,6 +407,17 @@ export default memo(function Plot({
           Math.max(36, rows.length * 34),
         );
         if (waterfall) {
+          waterfallArea.current = {
+            rows,
+            numbers: rows.map((row) => data.sweeps.indexOf(row) + 1),
+            frequencies: s.f,
+            left: L,
+            right: R,
+            top: T,
+            height: mapHeight,
+            low: lo,
+            span,
+          };
           label("RECORDED SWEEPS", L, T - 10);
           rows.forEach((row, j) =>
             label(
@@ -367,17 +444,8 @@ export default memo(function Plot({
           if (waterfall)
             rows.forEach((row, j) => {
               const height = mapHeight / rows.length;
-              g.fillStyle = heat(norm(row.p[i]));
+              g.fillStyle = fastHeat(norm(row.p[i]));
               g.fillRect(left, T + j * height, right - left + 0.3, height);
-              hit.push({
-                x: (left + right) / 2,
-                y: T + (j + 0.5) * height,
-                label:
-                  "Sweep " +
-                  (data.sweeps.indexOf(row) + 1) +
-                  " · " +
-                  info(i, row),
-              });
             });
           else
             group.counts[i].forEach((count, j) => {
@@ -414,13 +482,13 @@ export default memo(function Plot({
               "center",
             );
           }
-          points(s.p, ink[0], yy);
+          points(liveLevels, ink[0], yy);
           label("FREQUENCY / MHz", (L + R) / 2, h - 4, undefined, "center");
           s.f.forEach((f, i) => {
             if (f >= lo && f <= hi)
               hit.push({
                 x: x(f),
-                y: yy(s.p[i]),
+                y: yy(liveLevels[i]),
                 frequency: f,
                 level: s.p[i],
                 label: info(i),
@@ -620,7 +688,7 @@ export default memo(function Plot({
             label("MAX / MIN / MEAN / EMA", L, B - 9);
           } else if (p.mode === "Sweep comparison") {
             rows.forEach((v, i) => {
-              points(v.p, ink[i % 4]);
+              points(v === s ? liveLevels : v.p, ink[i % 4]);
               if (i < 8)
                 label(
                   "S" + (data.sweeps.indexOf(v) + 1),
@@ -642,7 +710,7 @@ export default memo(function Plot({
                 g.fillRect(l, T, r - l, B - T);
               }
             }
-            points(s.p, "#ffea00");
+            points(liveLevels, "#ffea00");
             if (s.metrics.baseline != null && s.unit === "dBm")
               line(
                 L,
@@ -660,7 +728,7 @@ export default memo(function Plot({
               if (f >= lo && f <= hi)
                 hit.push({
                   x: x(f),
-                  y: y(s.p[i]),
+                  y: y(liveLevels[i]),
                   label: info(i),
                   frequency: freq[i],
                   level: s.p[i],
@@ -675,18 +743,85 @@ export default memo(function Plot({
         arc(marker.x, marker.y, 4, 0, tau, "white");
       }
     };
-    const id = requestAnimationFrame(draw),
-      observer = new ResizeObserver(draw);
+    let id = 0,
+      lastFrame = 0;
+    const frame = (now: number) => {
+      if (now - lastFrame >= 1000 / 40) {
+        draw();
+        lastFrame = now;
+        const window = fpsWindow.current;
+        if (!window.start) window.start = now;
+        window.frames++;
+        if (now - window.start >= 1000) {
+          setRenderFps(Math.round((window.frames * 1000) / (now - window.start)));
+          window.frames = 0;
+          window.start = now;
+        }
+      }
+      id = requestAnimationFrame(frame);
+    };
+    id = requestAnimationFrame(live ? frame : draw);
+    const observer = new ResizeObserver(draw);
     observer.observe(el);
     return () => {
       cancelAnimationFrame(id);
       observer.disconnect();
     };
-  }, [p, s, data, threshold, marker]);
+  }, [p, s, data, threshold, marker, live]);
   const inspect = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect(),
       x = e.clientX - rect.left,
       y = e.clientY - rect.top;
+    const area = waterfallArea.current;
+    if (
+      area &&
+      area.rows.length > 0 &&
+      x >= area.left &&
+      x <= area.right &&
+      y >= area.top &&
+      y < area.top + area.height
+    ) {
+      const rowIndex = Math.min(
+          area.rows.length - 1,
+          Math.floor(((y - area.top) / area.height) * area.rows.length),
+        ),
+        target = area.low + ((x - area.left) / (area.right - area.left)) * area.span,
+        frequencies = area.frequencies;
+      let first = 0,
+        last = frequencies.length - 1;
+      while (first < last) {
+        const middle = Math.floor((first + last) / 2);
+        if (frequencies[middle] < target) first = middle + 1;
+        else last = middle;
+      }
+      const index =
+          first > 0 &&
+          Math.abs(frequencies[first - 1] - target) <
+            Math.abs(frequencies[first] - target)
+            ? first - 1
+            : first,
+        row = area.rows[rowIndex],
+        frequency = row.f[index],
+        level = row.p[index];
+      return {
+        x,
+        y,
+        frequency,
+        level,
+        label:
+          "Sweep " +
+          area.numbers[rowIndex] +
+          " · " +
+          fmt(frequency / 1e6, 3) +
+          " MHz · " +
+          fmt(level) +
+          " " +
+          (row.unit || "level") +
+          (row.metrics.baseline != null
+            ? " · Δ " + fmt(level - row.metrics.baseline)
+            : ""),
+      };
+    }
     return hits.current.reduce<Hit | null>(
       (best, v) =>
         !best ||
@@ -729,7 +864,7 @@ export default memo(function Plot({
             ? "ANGULAR SPAN  " + p.angle + "°"
             : "SOURCE  " + (s.meta.model || "CSV TRACE")}
         </span>
-        <span>{s.f.length} PTS</span>
+        <span>{live ? `${renderFps || "—"} FPS · ` : ""}{s.f.length} PTS</span>
       </div>
       {p.mode === "Spectral statistics" ? (
         <dl className="stats">
@@ -786,7 +921,7 @@ export default memo(function Plot({
           {delta ? delta + "　" : ""}
           {cursor ||
             marker?.label ||
-            "REF  " +
+            "TARGET  " +
               fmt(
                 s.metrics.reference_hz != null
                   ? s.metrics.reference_hz / 1e6

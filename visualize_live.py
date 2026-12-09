@@ -3,6 +3,7 @@ import argparse
 from contextlib import contextmanager
 import math
 import socket
+import struct
 import time
 
 import matplotlib.pyplot as plt
@@ -11,7 +12,7 @@ from matplotlib.widgets import Button, CheckButtons, TextBox
 
 
 @contextmanager
-def connect(host):
+def connect(host, binary=False):
     with socket.create_connection((host, 5025), timeout=5) as sock:
         sock.settimeout(5)
         with sock.makefile("rb") as reader:
@@ -20,6 +21,26 @@ def connect(host):
 
             def query(command):
                 write(command)
+                if binary and command.strip().upper() == "TRACE:DATA?":
+                    prefix = reader.read(2)
+                    if len(prefix) != 2 or prefix[:1] != b"#" or prefix[1:2] not in b"123456789":
+                        raise ValueError("Invalid FieldFox binary block header")
+                    digits = prefix[1] - ord("0")
+                    count_bytes = reader.read(digits)
+                    if len(count_bytes) != digits or not count_bytes.isdigit():
+                        raise ValueError("Invalid FieldFox binary block length")
+                    length = int(count_bytes)
+                    if length < 8 or length > 8 * 1024**2 or length % 4:
+                        raise ValueError("Invalid FieldFox trace length")
+                    block = reader.read(length)
+                    if len(block) != length:
+                        raise ConnectionError("FieldFox disconnected during a binary trace")
+                    terminator = reader.read(1)
+                    if terminator == b"\r":
+                        terminator = reader.read(1)
+                    if terminator != b"\n":
+                        raise ValueError("FieldFox binary trace is missing its terminator")
+                    return struct.unpack(f"<{length // 4}f", block)
                 reply = reader.readline()
                 if not reply.endswith(b"\n"):
                     raise ConnectionError("FieldFox disconnected during a query.")
@@ -31,10 +52,11 @@ def connect(host):
             if query("INST:SEL?").strip('"').upper() != "SA":
                 raise ValueError("Select Spectrum Analyzer (SA) mode on the FieldFox.")
             original = query("FORM:DATA?")
-            changed = not original.upper().startswith("ASC")
+            target = "REAL,32" if binary else "ASC,0"
+            changed = not original.upper().startswith("REAL,32" if binary else "ASC")
             try:
                 if changed:
-                    write("FORM:DATA ASC,0")
+                    write(f"FORM:DATA {target}")
                 yield query, write
             finally:
                 if changed:

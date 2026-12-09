@@ -23,8 +23,9 @@ import {
   Activity,
   ChevronRight,
 } from "lucide-react";
+import DingMenu from "./ding-menu";
 import Plot from "./plot";
-import { Data, fmt, initial, Panel } from "./types";
+import { Data, fmt, initial, Panel, Sweep } from "./types";
 const layouts = [
   "Vertical split",
   "Single",
@@ -36,11 +37,11 @@ const useConsole = create<{ active: number; select: (i: number) => void }>(
   (set) => ({ active: 0, select: (active) => set({ active }) }),
 );
 const labels = [
-  "Peak power",
-  "Peak frequency",
+  "Target level",
+  "Target frequency",
   "Baseline",
   "Contrast",
-  "Threshold",
+  "Noise threshold",
   "Frequency offset",
   "Spectral spread",
   "RBW",
@@ -48,7 +49,7 @@ const labels = [
   "Time",
 ];
 const defaults = {
-  threshold: 10,
+  threshold: 12,
   k: 3,
   alpha: 0.3,
   direct_dbm: false,
@@ -70,6 +71,8 @@ export default function Console() {
   const [data, setData] = useState<Data | null>(null),
     [selected, pick] = useState(""),
     [reference, ref] = useState(""),
+    [archiveFile, setArchiveFile] = useState(""),
+    [savedRuns, setSavedRuns] = useState<{ filename: string; total: number }[]>([]),
     [settings, configure] = useState(defaults),
     [live, setLive] = useState(false),
     [playing, play] = useState(false),
@@ -89,14 +92,19 @@ export default function Console() {
     [tick, refresh] = useState(0),
     [hidden, hide] = useState<string[]>([]),
     [compact, compactMode] = useState(false),
-    [transport, source] = useState("USB"),
-    [host, setHost] = useState(""),
+    [transport, source] = useState("Ethernet"),
+    [host, setHost] = useState("192.168.113.206"),
     [native, setNative] = useState(false),
     [ready, setReady] = useState(false),
     [replayHz, setReplayHz] = useState<number | null>(null);
   const { active, select } = useConsole(),
     file = useRef<HTMLInputElement>(null),
-    previous = useRef(0);
+    previous = useRef(0),
+    requestState = useRef({ busy: false, pending: false, mounted: true }),
+    requestAnalysis = useRef<() => void>(() => {}),
+    optionsKey = useRef(""),
+    liveRevision = useRef(0),
+    liveSettingsKey = useRef("");
   useEffect(() => {
     try {
       const saved = JSON.parse(
@@ -104,7 +112,7 @@ export default function Console() {
       );
       if (layouts.includes(saved.layout)) setLayout(saved.layout);
       if (saved.hidden) hide(saved.hidden);
-      if (saved.settings) configure({ ...defaults, ...saved.settings });
+      if (saved.settings) configure({ ...defaults, ...saved.settings, threshold: saved.contrastControl ? saved.settings.threshold : defaults.threshold });
       if (saved.panels?.length === 4) setPanels(saved.panels);
       if (saved.split) setSplit(saved.split);
       compactMode(!!saved.compact);
@@ -115,27 +123,131 @@ export default function Console() {
     if (ready)
       localStorage.setItem(
         "fieldfox.console.v1",
-        JSON.stringify({ layout, hidden, settings, compact, panels, split }),
+        JSON.stringify({ contrastControl: true, layout, hidden, settings, compact, panels, split }),
       );
   }, [ready, layout, hidden, settings, compact, panels, split]);
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/analysis", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...settings, reference, selected, live }),
-      signal: controller.signal,
-    })
-      .then(async (r) => {
-        if (!r.ok) throw Error(await r.text());
-        setData(await r.json());
-        report("");
+    optionsKey.current = JSON.stringify({ settings, reference, selected, live, archiveFile });
+    requestAnalysis.current = () => {
+      const state = requestState.current;
+      if (state.busy) {
+        state.pending = true;
+        return;
+      }
+      state.busy = true;
+      const key = optionsKey.current;
+      fetch("/api/analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...settings, reference, selected, live }),
       })
-      .catch((e) => {
-        if (!controller.signal.aborted) report(String(e));
-      });
-    return () => controller.abort();
-  }, [selected, reference, settings, tick, live]);
+        .then(async (r) => {
+          if (!r.ok) throw Error(await r.text());
+          return r.json();
+        })
+        .then((result) => {
+          if (state.mounted && key === optionsKey.current) {
+            setData(result);
+            report("");
+          }
+        })
+        .catch((e) => {
+          if (state.mounted && key === optionsKey.current) report(String(e));
+        })
+        .finally(() => {
+          state.busy = false;
+          if (state.pending && state.mounted) {
+            state.pending = false;
+            requestAnalysis.current();
+          }
+        });
+    };
+  }, [selected, reference, settings, live, archiveFile]);
+  useEffect(() => {
+    if (!live && !archiveFile) requestAnalysis.current();
+  }, [selected, reference, settings, tick, live, archiveFile]);
+  useEffect(() => {
+    if (menu !== "Source" && menu !== "Instrument menu") return;
+    let active = true;
+    fetch("/api/runs")
+      .then((response) => response.json())
+      .then((runs) => { if (active) setSavedRuns(runs); })
+      .catch((e) => { if (active) report(String(e)); });
+    return () => { active = false; };
+  }, [menu]);
+  const needsMatrix = panels.some(panel => panel.mode === "Measurement correlation");
+  useEffect(() => {
+    if (!live) return;
+    const key = JSON.stringify({ settings, reference });
+    if (liveSettingsKey.current && liveSettingsKey.current !== key) {
+      liveRevision.current = 0;
+      setData(null);
+    }
+    liveSettingsKey.current = key;
+    let closed = false;
+    const socket = new WebSocket("ws://" + location.hostname + ":8765/live");
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          options: { ...settings, reference, selected, live: true },
+          after: liveRevision.current,
+          latest: true,
+          matrix: needsMatrix,
+        }),
+      );
+    socket.onmessage = (event) => {
+      if (closed) return;
+      const packet = JSON.parse(event.data) as {
+        revision: number;
+        sweep: Sweep | null;
+        group: Data["group"];
+        hardware: Data["hardware"];
+        reset?: boolean;
+      };
+      if (packet.sweep) {
+        if (packet.revision <= liveRevision.current) return;
+        liveRevision.current = packet.revision;
+        setData((previous) => {
+          const sweeps = [
+            ...(packet.reset ? [] : previous?.sweeps || []),
+            packet.sweep!,
+          ].slice(-64);
+          const selectedIndex = selected
+            ? sweeps.findIndex((s) => s.id === selected)
+            : -1;
+          return {
+            sweeps,
+            index: selectedIndex >= 0 ? selectedIndex : sweeps.length - 1,
+            group: packet.group,
+            errors: [],
+            hardware: packet.hardware,
+          };
+        });
+      } else {
+        setData((previous) => ({
+          sweeps: previous?.sweeps || [],
+          index: previous?.index || 0,
+          group: packet.group,
+          errors: previous?.errors || [],
+          hardware: packet.hardware,
+        }));
+      }
+    };
+    socket.onclose = () => {
+      if (!closed) report("Live stream disconnected");
+    };
+    return () => {
+      closed = true;
+      socket.close();
+    };
+  }, [live, settings, reference, selected, needsMatrix]);
+  useEffect(() => {
+    const state = requestState.current;
+    state.mounted = true;
+    return () => {
+      state.mounted = false;
+    };
+  }, []);
   useEffect(() => {
     let socket: WebSocket | undefined,
       timer: ReturnType<typeof setInterval> | undefined;
@@ -165,13 +277,34 @@ export default function Console() {
   const sweeps = data?.sweeps,
     s = sweeps?.[data?.index || 0],
     m = s?.metrics,
-    hw = data?.hardware;
+    hw = data?.hardware,
+    totalCaptures = live ? hw?.total || 0 : data?.archive?.total || sweeps?.length || 0;
+  const loadRun = useCallback(async (filename: string, position: number, pause = true) => {
+    try {
+      setArchiveFile(filename);
+      setLive(false);
+      pick("");
+      if (pause) play(false);
+      const result = await post("run-window", { ...settings, reference, filename, position });
+      setData(result as Data);
+      report("");
+    } catch (e) {
+      setArchiveFile("");
+      report(String(e));
+    }
+  }, [settings, reference]);
   const step = useCallback(
     (d: number) => {
+      if (data?.archive) {
+        const { filename, total, first } = data.archive;
+        const next = ((first + (data.index || 0) + d - 1 + total) % total) + 1;
+        void loadRun(filename, next, false);
+        return;
+      }
       if (!sweeps?.length) return;
       pick(sweeps[((data?.index || 0) + d + sweeps.length) % sweeps.length].id);
     },
-    [sweeps, data?.index],
+    [sweeps, data, loadRun],
   );
   useEffect(() => {
     if (!playing || live || !sweeps?.length) return;
@@ -210,8 +343,12 @@ export default function Console() {
       pick((await r.json()).id);
       play(false);
       setLive(false);
+      setArchiveFile("");
     });
   };
+  const rawCandidate = s?.qualifying ?? null;
+  const confirmingLive = live && !selected && hw?.mode === "LIVE";
+  const sampling = confirmingLive && hw?.calibration?.startsWith("Sampling");
   const status = live
       ? selected && hw?.mode === "LIVE"
         ? "PAUSED"
@@ -219,12 +356,7 @@ export default function Console() {
       : playing
         ? "REPLAY"
         : "PAUSED",
-    caption =
-      s?.qualifying == null
-        ? "Insufficient data"
-        : s.qualifying
-          ? "Candidate"
-          : "Below threshold";
+    caption = rawCandidate ? "Candidate" : "No candidate";
   const unit = s?.unit || "level",
     captureTime =
       String(s?.meta.trace_time || "").match(/\d\d:\d\d:\d\d/)?.[0] || "—";
@@ -233,14 +365,14 @@ export default function Console() {
     fmt(m?.peak_hz == null ? null : m.peak_hz / 1e6, 3),
     fmt(m?.baseline),
     fmt(m?.contrast),
-    fmt(settings.threshold, 1),
+    fmt(m?.detection_margin, 1),
     fmt(m?.offset_hz == null ? null : m.offset_hz / 1000, 1),
     fmt(m?.spread_hz == null ? null : m.spread_hz / 1000, 1),
     fmt(s?.meta.rbw == null ? null : Number(s.meta.rbw) / 1000, 0),
     s
-      ? String((data?.index || 0) + 1).padStart(2, "0") +
+      ? String(live ? s.run_index || totalCaptures : data?.archive ? data.archive.first + (data.index || 0) : (data?.index || 0) + 1).padStart(2, "0") +
         " / " +
-        String(sweeps?.length).padStart(2, "0")
+        String(totalCaptures).padStart(2, "0")
       : "—",
     captureTime,
   ];
@@ -343,7 +475,7 @@ export default function Console() {
             <Activity size={16} />
             <h1>Measurement workspace</h1>
             <span className="tag">{status}</span>
-            <small>{sweeps?.length || 0} CAPTURES</small>
+            <small>{totalCaptures} CAPTURES</small>
           </div>
           <div
             className={
@@ -360,9 +492,10 @@ export default function Console() {
                   n={i}
                   data={data}
                   s={s}
+                  live={live && !selected}
                   active={active === i}
                   p={panels[i]}
-                  threshold={settings.threshold}
+                  threshold={m?.detection_margin ?? settings.threshold}
                   update={(v) => change(i, v)}
                   activate={() => select(i)}
                   expand={() => {
@@ -385,11 +518,12 @@ export default function Console() {
               aria-label="Playback timeline"
               type="range"
               min={0}
-              max={Math.max(0, (sweeps?.length || 1) - 1)}
-              value={data?.index || 0}
+              max={Math.max(0, (data?.archive?.total || sweeps?.length || 1) - 1)}
+              value={data?.archive ? data.archive.first - 1 + (data.index || 0) : data?.index || 0}
               onChange={(e) => {
                 play(false);
-                pick(sweeps![Number(e.target.value)].id);
+                if (data?.archive) void loadRun(data.archive.filename, Number(e.target.value) + 1);
+                else pick(sweeps![Number(e.target.value)].id);
               }}
             />
             <b>{values[8]}</b>
@@ -401,11 +535,14 @@ export default function Console() {
             <ChevronRight size={15} />
           </button>
           <div className="signal">
-            <small>SIGNAL STATUS</small>
-            <strong className={s?.qualifying ? "pass" : ""}>
+            <small title="Candidates only within 1800–1850 MHz; status follows each measured sweep">SIGNAL STATUS · 1800–1850 MHz</small>
+            <strong className={rawCandidate ? "pass" : "quiet"}>
               ●　{caption}
             </strong>
           </div>
+          <DingMenu green={confirmingLive && rawCandidate === true} />
+          <label>Noise threshold {settings.threshold} dB <input aria-label="Noise threshold" type="range" min="0" max="100" step="0.5" value={settings.threshold} onChange={e => configure({ ...settings, threshold: Number(e.target.value) })} /></label>
+          {confirmingLive && <button disabled={sampling} title="Remove the tag, keep the device in position, then sample 32 background sweeps" onClick={() => void action(() => post("calibrate"))}>{sampling ? hw?.calibration : "Calibrate without tag"}{hw?.calibration === "Calibrated" ? " ? Active" : ""}</button>}
           {labels.map(
             (v, i) =>
               !hidden.includes(v) && (
@@ -449,6 +586,10 @@ export default function Console() {
           "Restart",
           RotateCcw,
           () => {
+            if (data?.archive) {
+              void loadRun(data.archive.filename, 1, false).then(() => play(true));
+              return;
+            }
             setLive(false);
             pick(sweeps?.[0]?.id || "");
             play(true);
@@ -550,6 +691,11 @@ export default function Console() {
                 <select
                   aria-label="Capture" value={s?.id || ""}
                   onChange={(e) => {
+                    if (data?.archive) {
+                      const index = sweeps?.findIndex((sweep) => sweep.id === e.target.value) || 0;
+                      void loadRun(data.archive.filename, data.archive.first + index);
+                      return;
+                    }
                     pick(e.target.value);
                     setLive(false);
                     play(false);
@@ -562,12 +708,29 @@ export default function Console() {
                   ))}
                 </select>
               </label>
+              <label>
+                Saved run
+                <select
+                  aria-label="Saved run"
+                  value={archiveFile}
+                  onChange={(e) => { if (e.target.value) void loadRun(e.target.value, 1); }}
+                >
+                  <option value="">Choose a run</option>
+                  {savedRuns.map((run) => (
+                    <option value={run.filename} key={run.filename}>
+                      {run.filename} ({run.total} saved)
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button onClick={() => file.current?.click()}>Import CSV</button>
               <button
                 onClick={() => {
                   setLive(false);
+                  setArchiveFile("");
                   play(false);
                   pick("");
+                  refresh((v) => v + 1);
                 }}
               >
                 Open replay library
@@ -610,6 +773,10 @@ export default function Console() {
                 onClick={() =>
                   void action(async () => {
                     await post("connect", { transport, host, native });
+                    setArchiveFile("");
+                    liveRevision.current = 0;
+                    liveSettingsKey.current = "";
+                    setData(null);
                     setLive(true);
                     pick("");
                     play(false);
@@ -696,7 +863,6 @@ export default function Console() {
               </label>
               {(
                 [
-                  "threshold",
                   "k",
                   "alpha",
                   "low_hz",

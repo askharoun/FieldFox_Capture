@@ -5,7 +5,11 @@ if (!(Test-Path $python) -or !(Test-Path '.next/BUILD_ID')) { throw 'Run .\setup
 if (!(Get-Command node -ErrorAction SilentlyContinue)) { throw 'Install Node.js and reopen PowerShell.' }
 $env:NEXT_TELEMETRY_DISABLED = '1'
 $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
-foreach ($port in 3000,8765) { if ($listeners.Port -contains $port) { throw "Port $port is in use." } }
+if (($listeners.Port -contains 3000) -and ($listeners.Port -contains 8765)) {
+  Write-Host 'The app is already running at http://127.0.0.1:3000. Use that address in your browser.'
+  return
+}
+foreach ($port in 3000,8765) { if ($listeners.Port -contains $port) { throw "Port $port is in use by a partial session. Stop the old console window before starting again." } }
 $backend = Start-Process $python -ArgumentList '-m uvicorn service:app --host 127.0.0.1 --port 8765' -PassThru -WindowStyle Hidden
 try {
   $healthy = $false

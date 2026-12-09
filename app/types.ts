@@ -19,6 +19,7 @@ export type Mode = (typeof modes)[number];
 export type Sweep = {
   id: string;
   name: string;
+  run_index?: number | null;
   f: number[];
   p: number[];
   unit: string | null;
@@ -48,11 +49,17 @@ export type Data = {
   index: number;
   group: Group | null;
   errors: string[];
+  archive?: { filename: string; total: number; first: number };
   hardware: {
     mode: string;
     error: string;
     rate: number | null;
     record: boolean;
+    calibration?: string;
+    total?: number;
+    saved?: number;
+    run_file?: string;
+    revision?: number;
   };
 };
 export const fmt = (n: unknown, d = 2) =>

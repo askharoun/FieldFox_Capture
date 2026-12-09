@@ -2,6 +2,7 @@
 import os
 import shutil
 import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,14 +15,24 @@ import visualize_live
 
 
 @contextmanager
-def recorded_transport(host):
-    if host != "127.0.0.1":
+def recorded_transport(host, binary=False):
+    if host not in ("127.0.0.1", "127.0.0.2"):
         raise ConnectionError("Isolated test transport disconnected")
     paths = sorted(root.glob("FieldFox_20261202*.csv"))
     sweep = parse(paths[0].read_bytes(), paths[0].name)
     responses = {"SENS:FREQ:START?":str(sweep["f"][0]), "SENS:FREQ:STOP?":str(sweep["f"][-1]),
                  "TRACE:DATA?":",".join(str(v) for v in sweep["p"])}
-    yield responses.__getitem__, lambda command: None
+    revision = 0
+    def query(command):
+        nonlocal revision
+        if command == "TRACE:DATA?" and host == "127.0.0.2":
+            time.sleep(.12)
+            revision += 1
+            values = sweep["p"].copy()
+            values[0] += revision * .001
+            return ",".join(str(v) for v in values)
+        return responses[command]
+    yield query, lambda command: None
 
 
 if __name__ == "__main__":

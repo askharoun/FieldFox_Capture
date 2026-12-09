@@ -1,0 +1,72 @@
+FieldFox Capture - start instructions
+
+Project location:
+C:\Users\Tom Askharoun\Desktop\FieldFox_Capture
+
+Open PowerShell and go to the project folder:
+cd 'C:\Users\Tom Askharoun\Desktop\FieldFox_Capture'
+
+First-time setup only (or after dependencies change):
+.\setup.ps1
+
+Start the project:
+.\start.ps1
+
+Open the app in your browser:
+http://127.0.0.1:3000
+
+Analysis API documentation:
+http://127.0.0.1:8765/docs
+
+Keep the PowerShell window open while using the app. Press Ctrl+C in that
+window to stop it. If it is already running, use the browser address above;
+starting another copy will fail because ports 3000 and 8765 are in use.
+
+Connect a FieldFox over LAN
+---------------------------
+This setup uses a direct Ethernet cable between the FieldFox and this PC.
+The FieldFox IP is 192.168.113.206. The PC Ethernet IP should be
+192.168.113.207 with subnet mask 255.255.255.0 and no gateway. Windows keeps
+this static Ethernet setting across restarts; Wi-Fi remains separate.
+
+1. Connect the FieldFox LAN port directly to this PC's Ethernet port. Set
+   the FieldFox to Spectrum Analyzer (SA) mode.
+2. On the FieldFox, press System (7) > System Configuration > More > LAN.
+   Confirm Current IP Address is 192.168.113.206. Set Obtain IP to Static
+   if needed. To save LAN changes across FieldFox restarts, set Apply Settings
+   to Now, then back to Power Up.
+3. To configure the PC once, open PowerShell as Administrator and run:
+   netsh interface ipv4 set address name="Ethernet" static 192.168.113.207 255.255.255.0 none
+4. Check the connection in PowerShell:
+   Test-NetConnection 192.168.113.206 -Port 5025
+   The result should say TcpTestSucceeded : True.
+5. Open http://127.0.0.1:3000. In Hardware, Ethernet and 192.168.113.206
+   are the defaults. Click Start acquisition, or Disconnect when finished.
+
+Live capture and recording
+--------------------------
+The Hz number at the top is the rate of distinct FieldFox sweeps. The FPS
+number beside each live plot is how often that plot is rendered; extra
+display frames smoothly transition between measured sweeps. Analysis and
+saved data always use the actual measurements. The target readout is the
+nearest measured bin to 1.832 GHz. Candidate detection searches only
+1800-1850 MHz, using the strongest bin and a noise-based threshold.
+Other measured frequencies, including 915 MHz, remain visible but cannot
+qualify as candidates. Live status requires two seconds of consistency.
+
+The live capture count keeps increasing beyond 64. Plots keep a recent
+64-sweep window so they remain responsive. Press Record to save sweeps in
+one Run_*.sqlite3 file per acquisition run under the recordings folder.
+Stopping and restarting Record in the same acquisition keeps using that
+run file. Open Source > Saved run to replay the complete recorded run;
+the timeline can seek to captures in the thousands. Disconnect ends the run.
+
+To restore the PC Ethernet port to automatic DHCP later, run PowerShell as
+Administrator and use:
+netsh interface ipv4 set address name="Ethernet" source=dhcp
+
+Keysight direct-cable guide:
+https://helpfiles.keysight.com/csg/DataLinkWebHelpOutput/Directly_Connect_FieldFox_to_PC.htm
+
+Keysight LAN setup reference:
+https://helpfiles.keysight.com/csg/B_Series_FieldFox_WebHelp/Chapter_9_System_Settings.htm

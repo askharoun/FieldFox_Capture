@@ -53,7 +53,7 @@ flowchart LR
   R --> E[Separate JSON analysis export]
 ~~~
 
-We run the analysis service independently of the Node.js interface. We use a content digest to identify captures and a bounded deque for live history. We cache parsed files by path, size and modification time. We retain up to 64 library entries in the active window and cap each imported file at 8 MiB. We preserve archived files beyond the display window.
+We run the analysis service independently of the Node.js interface. We use a content digest to identify captures and a bounded deque for the 64 most recent live sweeps. We parse files when requested without retaining an analysis cache. The acquisition count continues beyond this display window. We cap each imported file at 8 MiB and preserve archived files beyond the display window.
 
 ## Technology stack
 
@@ -103,23 +103,23 @@ R=\{i:1825\le f_{\mathrm{MHz},i}<1830\ \lor\ 1835<f_{\mathrm{MHz},i}\le1840\}
 $$
 
 $$
-j=\operatorname*{argmax}_{i\in A}x_i,\quad
-P_{\rm peak}=x_j,\quad f_{\rm peak}=f_j,\quad
+j=\operatorname*{argmin}_{i\in A}|f_i-1832\times10^6|,\quad
+P_{\rm target}=x_j,\quad f_{\rm target}=f_j,\quad
 P_{\rm base}=\operatorname{median}_{i\in R}x_i
 $$
 
 $$
-C=P_{\rm peak}-P_{\rm base},\qquad \text{candidate}=[C\ge t],\qquad t_{\rm default}=10\ {\rm dB}
+C=P_{\rm target}-P_{\rm base},\qquad \text{candidate}=[C\ge t],\qquad t_{\rm default}=10\ {\rm dB}
 $$
 
-We choose the first maximum in a tie and concatenate the reference samples before taking their median. We still report a peak with no reference bins and a baseline with no target bins. We require both sets and confirmed dBm units for a dB threshold decision. We can report a numerical difference in unspecified units for the direct CSV.
+We choose the measured bin nearest 1832 MHz within the candidate interval, breaking a distance tie toward the lower frequency. We concatenate the reference samples before taking their median. We still report the target level with no reference bins and a baseline with no target bins. We require both sets and confirmed dBm units for a dB threshold decision. We can report a numerical difference in unspecified units for the direct CSV.
 
 $$
-i_{\rm ref}=\operatorname*{argmin}_i |f_i-1805.7\times10^6|,\qquad
-\Delta f_{\rm offset}=f_{\rm peak}-1832\times10^6
+i_{\rm ref}=\operatorname*{argmin}_i |f_i-1832\times10^6|,\qquad
+\Delta f_{\rm offset}=f_{\rm target}-1832\times10^6
 $$
 
-We distinguish our nearest-bin reference readout from our offset relative to the nominal candidate center. In the first file we read −77.24918729 dBm at 1805.75 MHz and obtain a candidate offset of −500 kHz. We report the actual nearest frequency even when the requested frequency lies outside the scan.
+We use 1832 MHz as the target for the nearest-bin readout and the candidate decision. In the first file We read −64.40014606 dBm at 1832.00 MHz and obtain a target offset of 0 kHz. We report the actual nearest frequency even when the requested frequency lies outside the scan.
 
 ## Statistical signal processing
 
@@ -162,7 +162,7 @@ $$
 P_{\rm avg,dBm}=10\log_{10}(\overline W/1\,{\rm mW})
 $$
 
-We require confirmed dBm inputs and positive power for a logarithm. We calculate the linear mean over our selected interval by subtracting the maximum in dB before exponentiation and adding it back after the logarithm. For the first full sweep we obtain −69.3594 dBm. The arithmetic mean of its logarithmic readings is −71.5840 dBm. We convert its candidate peak to $8.1499\times10^{-7}$ mW or $8.1499\times10^{-10}$ W.
+We require confirmed dBm inputs and positive power for a logarithm. We calculate the linear mean over our selected interval by subtracting the maximum in dB before exponentiation and adding it back after the logarithm. For the first full sweep We obtain −69.3594 dBm. The arithmetic mean of its logarithmic readings is −71.5840 dBm. We convert its target level to $3.6307\times10^{-7}$ mW or $3.6307\times10^{-10}$ W.
 
 ## Spectral characteristics
 
@@ -179,18 +179,18 @@ $$
 We select an inclusive frequency interval in Hz. We use equal bin observations on irregular grids as well, so the weight distribution depends on sample placement. We omit the centroid and spread for an empty interval or unknown power units and omit entropy for a single selected sample. We obtain 1849.395756 MHz, 28.448836 MHz and 0.933921 across the entire first sweep. These quantities describe a sampled distribution.
 
 $$
-\mathrm{prominence}=P_{\rm peak}-\max(P_L,P_R)
+\mathrm{prominence}=P_{\rm target}-\max(P_L,P_R)
 $$
 
-We use SciPy's local peak identification and prominence bases on the full measured trace. We report prominence only when the selected candidate bin qualifies as a local peak. For the first recording the difference to its higher base is 30.4110 dB.
+We use SciPy's local peak identification and prominence bases on the full measured trace. We report prominence only when the target bin qualifies as a local peak. The target bin in the first recording is not a local peak, so prominence is unavailable.
 
 $$
-P_3=P_{\rm peak}-3\ {\rm dB},\quad
+P_3=P_{\rm target}-3\ {\rm dB},\quad
 f_\times=f_j+(f_{j+1}-f_j)\frac{P_3-P_j}{P_{j+1}-P_j},\quad
 B_{\rm apparent}=f_R-f_L
 $$
 
-We search outward on each side for the first measured crossing and interpolate in dB versus Hz. Here $j$ and $j+1$ denote the adjacent samples bracketing a crossing. We require a local peak in dBm and both crossings. We obtain about 486.34 kHz in the first recording. We interpret this result in light of the analyzer RBW and sampled slope.
+We search outward on each side for the first measured crossing and interpolate in dB versus Hz. Here $j$ and $j+1$ denote the adjacent samples bracketing a crossing. We require a local peak in dBm and both crossings. The first recording's target bin is not a local peak, so this width is unavailable.
 
 ## Background comparison
 
@@ -224,7 +224,7 @@ We initialize each exponential mean with the first compatible trace and require 
 
 $$
 F_{\rm observed}=100\frac{\sum_{k=1}^K[C_k\ge t]}{K},\quad
-\Delta f_k=f_{\rm peak,k}-f_{\rm peak,k-1},\quad
+\Delta f_k=f_{\rm target,k}-f_{\rm target,k-1},\quad
 v_{f,k}=\frac{\Delta f_k}{t_k-t_{k-1}}
 $$
 
@@ -286,13 +286,13 @@ We distinguish the spacing of adjacent reported frequencies from the bandwidth o
 
 ## Experimental data analysis
 
-We evaluate the supplied recordings with their original target and reference intervals. We compare the resulting peaks, baselines and differences with regression values to absolute tolerance $10^{-7}$ in the displayed MHz and level units. We independently check the actual frequency spacing, known-unit conversions and missing-unit behavior.
+We evaluate the supplied recordings with their target and reference intervals. We compare the resulting target levels, baselines and differences with regression values to absolute tolerance $10^{-7}$ in the displayed MHz and level units. We independently check the actual frequency spacing, known-unit conversions and missing-unit behavior.
 
 ## Results from the three supplied CSV files
 
-| Recording | Candidate MHz | Peak level | Median baseline | Difference | Default decision |
+| Recording | Target MHz | Target level | Median baseline | Difference | Default decision |
 |---|---:|---:|---:|---:|---|
-| FieldFox_20261202_162633_535088.csv | 1831.50 | −60.88849055 dBm | −69.58006535 dBm | 8.69157480 dB | Below threshold |
+| FieldFox_20261202_162633_535088.csv | 1832.00 | −64.40014606 dBm | −69.58006535 dBm | 5.17991929 dB | Below threshold |
 | FieldFox_20261202_162634_547576_direct.csv | 1832.00 | −61.74484070 | −71.29226005 | 9.54741935 level units | Insufficient unit information |
 | FieldFox_20261202_162830_928406.csv | 1832.00 | −59.65592260 dBm | −70.98070584 dBm | 11.32478324 dB | Candidate |
 
@@ -355,13 +355,13 @@ We open **http://127.0.0.1:3000**. We leave PowerShell running and press Ctrl+C 
 
 | Path | What we keep there |
 |---|---|
-| engine.py / service.py | we parse files, calculate results, manage acquisition, and expose the API. |
-| app/ | we implement the React workspace, instrument styling, typed data models and Canvas displays. |
-| capture_fieldfox.py / visualize_live.py | we retain USB transfer routines and the Ethernet instrument controls. |
-| dashboard.py / dashboard.html / visualize.py | we preserve the original standalone tools. |
-| recordings/ | we keep imported and recorded CSV copies separately from supplied files. |
-| tests/ / browser/ / docs/ | we maintain numerical tests, browser checks and actual screenshots. |
-| .github/workflows/check.yml | we define the automated build and verification steps. |
+| engine.py / service.py | We parse files, calculate results, manage acquisition, and expose the API. |
+| app/ | We implement the React workspace, instrument styling, typed data models and Canvas displays. |
+| capture_fieldfox.py / visualize_live.py | We retain USB transfer routines and the Ethernet instrument controls. |
+| dashboard.py / dashboard.html / visualize.py | We preserve the original standalone tools. |
+| recordings/ | We keep imported CSV copies and one SQLite file for each recorded acquisition run. |
+| tests/ / browser/ / docs/ | We maintain numerical tests, browser checks and actual screenshots. |
+| .github/workflows/check.yml | We define the automated build and verification steps. |
 
 ## API documentation
 
@@ -369,12 +369,15 @@ We use the interactive local API description at **http://127.0.0.1:8765/docs**. 
 
 | Endpoint | How we use it |
 |---|---|
-| POST /api/analysis | we send JSON settings, optional selected/reference digest and live flag. We receive sweeps, selected index, compatible-group products, hardware status and skipped-file diagnostics. |
-| POST /api/import | we send raw CSV bytes and an optional x-name header. We receive a SHA-256 capture ID. |
-| POST /api/connect | we send transport, host and native fields to start a background acquisition session. |
-| POST /api/disconnect | we request cancellation after the current instrument operation. |
-| POST /api/record?enabled=true | we enable recording in a connected live session. We send false to stop. |
-| WS /events | we receive change notifications checked every three seconds and refresh analysis on changes. |
+| POST /api/analysis | We send JSON settings, optional selected/reference digest and live flag. We receive sweeps, selected index, compatible-group products, hardware status and skipped-file diagnostics. |
+| POST /api/import | We send raw CSV bytes and an optional x-name header. We receive a SHA-256 capture ID. |
+| POST /api/connect | We send transport, host and native fields to start a background acquisition session. |
+| POST /api/disconnect | We request cancellation after the current instrument operation. |
+| POST /api/record?enabled=true | We enable recording in a connected live session. We send false to stop. |
+| GET /api/runs | We list saved runs and their full capture counts. |
+| POST /api/run-window | We seek to a capture in a saved run and load a 64-sweep display window around it. |
+| WS /live | We receive each distinct live sweep in acquisition order and its current hardware status. |
+| WS /events | We receive file and hardware change notifications for the replay library. |
 
 ## Testing and validation
 
@@ -387,7 +390,7 @@ npx.cmd playwright install chromium
 npm.cmd test
 ~~~
 
-We run browser checks with ports 3000 and 8765 available. We use the production build at 1366 × 768, 1920 × 1080 and 2560 × 1440. We check controls and display switching in Chromium and generate the screenshots shown here. We test the direct USB sequence with a simulated device and exercise disconnected acquisition separately. We have not verified an end-to-end session on a physical analyzer as part of this software validation.
+We run browser checks with ports 3000 and 8765 available. We use the production build at 1366 × 768, 1920 × 1080 and 2560 × 1440. We check controls and display switching in Chromium and generate the screenshots shown here. We test the direct USB sequence with a simulated device and exercise disconnected acquisition separately. We also completed a short Ethernet acquisition on the connected N9914B using binary trace transfer; the service reached LIVE without an error and disconnected cleanly.
 
 ## Troubleshooting
 
@@ -395,7 +398,7 @@ We check the API diagnostics if a file is missing from the console. We inspect t
 
 ## Current limitations
 
-We use exact frequency-grid agreement for binwise comparison. We treat byte-identical recordings as one observation, so we conservatively merge indistinguishable held reads. Conversely, different file encodings can produce different digests for numerically identical traces. We preserve source timestamps verbatim and do not infer absolute acquisition time from filenames. We cannot verify calibration, source attribution or physical independence from a CSV alone. We have not benchmarked sustained frame rate or long-duration live acquisition on physical hardware.
+We use exact frequency-grid agreement for binwise comparison. We treat byte-identical recordings as one observation, so We conservatively merge indistinguishable held reads. Conversely, different file encodings can produce different digests for numerically identical traces. We preserve source timestamps verbatim and do not infer absolute acquisition time from filenames. We cannot verify calibration, source attribution or physical independence from a CSV alone. Short Ethernet tests showed that binary transfer is much faster than ASCII transfer, but the number of distinct physical sweeps per second varies with instrument settings. We have not benchmarked long-duration acquisition on physical hardware.
 
 ## Future development
 

@@ -1,4 +1,4 @@
-"""Numerical analysis of immutable FieldFox formatted traces."""
+﻿"""Numerical analysis of immutable FieldFox formatted traces."""
 import csv
 import hashlib
 import io
@@ -77,23 +77,31 @@ def analyze(s, settings):
     f, p = s["f"], s["p"]
     unit = s["meta"].get("unit") or ("dBm" if settings.direct_dbm and not s["native"] else None)
     dbm = unit == "dBm"
-    ref = p[((f >= 1825e6) & (f < 1830e6)) | ((f > 1835e6) & (f <= 1840e6))]
-    indices = np.flatnonzero((f >= 1831.5e6) & (f <= 1832.75e6))
-    i = indices[p[indices].argmax()] if indices.size else None
+    indices = np.flatnonzero((f >= 1800e6) & (f <= 1850e6))
+    ref = p[indices]
+    i = indices[np.argmax(p[indices])] if indices.size else None
     peak = p[i] if i is not None else None
     baseline = np.median(ref) if ref.size else None
     contrast = peak-baseline if peak is not None and baseline is not None else None
-    qualifying = bool(contrast >= settings.threshold) if dbm and contrast is not None else None
+    noise_margin = settings.threshold
+    qualifying = bool(contrast > 0 and contrast >= noise_margin) if dbm and contrast is not None and indices.size >= 5 else None
+    if "calibration" in s and indices.size:
+        floor, averaged = s["calibration"]
+        rise = averaged[indices] - floor[indices]
+        i = indices[np.argmax(rise)]
+        peak, baseline = averaged[i], floor[i]
+        contrast = peak - baseline
+        qualifying = bool(contrast > 0 and contrast >= noise_margin) if dbm else None
     median = np.median(p)
     mad = np.median(abs(p-median))
     sigma = 1.4826 * mad
     q = np.percentile(p, [5,25,50,75,95])
     peaks = find_peaks(p)[0]
-    j = np.argmin(abs(f-1805.7e6))
+    j = np.argmin(abs(f-1832e6))
     hist, edges = np.histogram(p, bins=min(40,max(2,int(np.sqrt(len(p))))))
     m = dict(points=len(f), start_hz=f[0], stop_hz=f[-1], span_hz=np.ptp(f), center_hz=(f[0]+f[-1])/2,
              spacing_hz=np.median(np.diff(f)), uniform=bool(np.allclose(np.diff(f),np.median(np.diff(f)),rtol=1e-9)),
-             peak=peak, peak_hz=f[i] if i is not None else None, baseline=baseline, contrast=contrast,
+             peak=peak, peak_hz=f[i] if i is not None else None, baseline=baseline, contrast=contrast, detection_margin=noise_margin,
              offset_hz=f[i]-1832e6 if i is not None else None, reference_hz=f[j], reference_level=p[j],
              mean=p.mean(), median=median, std=p.std(), mad=mad, robust_sigma=sigma,
              peak_z=(peak-median)/sigma if sigma and peak is not None else None,
@@ -123,7 +131,7 @@ def analyze(s, settings):
                 z=((p-median)/sigma).tolist() if sigma else None, qualifying=qualifying, hist=hist.tolist(), edges=edges.tolist())
 
 
-def ensemble(sweeps, index, reference, alpha):
+def ensemble(sweeps, index, reference, alpha, include_matrix=True):
     current = sweeps[index]
     compatible = [s for s in sweeps if s["f"] == current["f"] and s["unit"] == current["unit"] and (current['unit'] is not None or s['id']==current['id'])]
     rows = np.array([s["p"] for s in compatible])
@@ -132,14 +140,17 @@ def ensemble(sweeps, index, reference, alpha):
         ema = alpha*row + (1-alpha)*ema
     valid = [s["qualifying"] for s in compatible if s["qualifying"] is not None]
     matrix = []
-    for a in rows:
-        line = []
-        for b in rows:
-            rms = np.sqrt(np.mean((a-b)**2))
-            span = max(a.max(),b.max())-min(a.min(),b.min())
-            line.append(dict(r=float(np.corrcoef(a,b)[0,1]) if a.std() and b.std() else None,
-                             rmsd=rms, normalized=rms/span if span else None))
-        matrix.append(line)
+    if include_matrix:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            correlations = np.atleast_2d(np.corrcoef(rows))
+        differences_by_pair = rows[:, None, :] - rows[None, :, :]
+        rmsd = np.sqrt(np.mean(differences_by_pair**2, axis=2))
+        row_max = rows.max(axis=1)
+        row_min = rows.min(axis=1)
+        spans = np.maximum(row_max[:, None], row_max[None, :]) - np.minimum(row_min[:, None], row_min[None, :])
+        matrix = [[dict(r=float(correlations[i, j]) if np.isfinite(correlations[i, j]) else None,
+                        rmsd=float(rmsd[i, j]), normalized=float(rmsd[i, j] / spans[i, j]) if spans[i, j] else None)
+                   for j in range(len(rows))] for i in range(len(rows))]
     ref = next((s for s in compatible if s["id"]==reference),None)
     differences = np.array(current["p"])-np.array(ref["p"]) if ref else None
     linear = None
@@ -172,4 +183,5 @@ def changes(sweeps):
             except (KeyError, ValueError, TypeError):
                 pass
         s["metrics"].update(peak_change_hz=delta, change_hz_per_s=rate)
+
 
